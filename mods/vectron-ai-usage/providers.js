@@ -1,5 +1,8 @@
-import { home, readTextFile, settings } from "herdr";
+import { appHome, exec, home, readTextFile, settings, shared } from "herdr";
 import { H, DAY } from "./time.js";
+
+export const ONLINE = "vectron-ai-usage.online";
+export const onlineAllowed = provider => shared(ONLINE)?.[provider] === true;
 
 const json = async (path) => {
   try {
@@ -142,9 +145,9 @@ async function creds(src) {
     return { token };
   }
   const e = (await json(HARNESS[f.harness].auth))?.[f.entry];
-  if (e?.type !== "oauth") throw new Error(`no ${f.entry} login in ${f.harness}`);
+  if (e?.type !== "oauth" || !e.access) throw new Error(`no ${f.entry} access token in ${f.harness}`);
   return {
-    token: src.provider === "copilot" ? e.refresh : e.access,
+    token: e.access,
     account: e.accountId,
     expires: e.expires,
   };
@@ -188,21 +191,23 @@ function labelled(v, why) {
   };
 }
 
-export async function sourcesFor(v, claudeDirOf) {
+export async function sourcesFor(v) {
   const key = v.program.key,
     agent = v.program.name;
   const icon = v.program.icon,
     tint = v.program.tint;
   if (key === "claude" || key === "claude-code") {
-    const dir = await claudeDirOf(v.terminal);
-    // Without /proc (Windows, macOS) the profile is unknown: show only profiles that have a login.
-    const all = claudeDirs.map((d) => `${home()}/${d}`);
-    const found = (
-      await Promise.all(
-        all.map(async (d) => ((await json(`${d}/.credentials.json`))?.claudeAiOauth ? d : null)),
-      )
-    ).filter(Boolean);
-    const dirs = dir ? [dir] : found.length ? found : all;
+    if (!onlineAllowed("claude")) return [{
+      id: "claude.offline", provider: "claude", agent, label: "Claude", icon, tint,
+      from: { claude: `${home()}/.claude` },
+    }];
+    // Profile discovery checks file existence, leaving login reads to an opted-in request.
+    const all = claudeDirs.map(d => `${home()}/${d}`);
+    const found = (await Promise.all(all.map(async d => {
+      try { return (await exec("test", ["-f", `${d}/.credentials.json`])).code === 0 ? d : null; }
+      catch { return null; }
+    }))).filter(Boolean);
+    const dirs = found.length ? found : [all[0]];
     return Promise.all(
       dirs.map(async (d) => ({
         id: `claude.${claudeLabel(d)}`,
@@ -245,29 +250,12 @@ export async function sourcesFor(v, claudeDirOf) {
   const h = HARNESS[key];
   if (!h) return [labelled(v)];
   const entry = await h.pick();
-  const auth = (await json(h.auth))?.[entry];
   const provider = UNDER[entry];
-  if (!provider || auth?.type !== "oauth")
-    return [labelled(v, `${entry ?? "its provider"}: no usage API`)];
-  // Same ChatGPT account as Codex's own login: share its numbers and its fresher token.
-  if (
-    provider === "codex" &&
-    auth.accountId &&
-    auth.accountId === (await json(".codex/auth.json"))?.tokens?.account_id
-  ) {
-    return [
-      {
-        id: "codex",
-        provider,
-        agent,
-        label: key,
-        sub: `via ${entry} (Codex login)`,
-        icon,
-        tint,
-        from: { codex: true },
-      },
-    ];
-  }
+  if (!provider) return [labelled(v, `${entry ?? "its provider"}: no usage API`)];
+  if (!onlineAllowed(provider)) return [{
+    id: `${key}.${provider}`, provider, agent, label: key, icon, tint,
+    from: { harness: key, entry },
+  }];
   return [
     {
       id: `${key}.${provider}`,
@@ -283,8 +271,30 @@ export async function sourcesFor(v, claudeDirOf) {
 }
 
 export async function fetchUsage(src) {
-  const c = await creds(src);
-  if (c.expires && c.expires < Date.now())
-    throw new Error(`token expired, use ${src.agent} to refresh it`);
-  return PROVIDERS[src.provider].usage(c);
+  // Local Codex session records contain quota observations without requiring auth.json.
+  let local = null;
+  if (src.from?.codex) {
+    try {
+      const result = await exec("python3", [`${appHome()}/mods/vectron-ai-usage/local-quota.py`]);
+      const sample = result.code === 0 ? JSON.parse(result.stdout) : null;
+      if (sample?.windows?.length && Number.isFinite(Date.parse(sample.at))) {
+        local = { source: "local", fetched: sample.at, windows: sample.windows.map(w =>
+          win(w.window_minutes * 60e3, w.used_percent, isoOf(w.resets_at * 1e3))),
+        };
+      }
+    } catch { /* local session data is optional */ }
+  }
+  if (!onlineAllowed(src.provider)) return local ?? { windows: [], note: "Online checks off" };
+  if (local && Date.now() - Date.parse(local.fetched) < 5 * 60e3) return local;
+  try {
+    const c = await creds(src);
+    if (!onlineAllowed(src.provider)) return local ?? { windows: [], note: "Online checks off" };
+    if (c.expires && c.expires < Date.now()) throw new Error("Login expired");
+    const windows = await PROVIDERS[src.provider].usage(c);
+    return onlineAllowed(src.provider) ? { source: "online", fetched: new Date().toISOString(), windows } :
+      local ?? { windows: [], note: "Online checks off" };
+  } catch {
+    // Don't persist credential paths, provider bodies or exception details in shared state.
+    return local ?? { windows: [], note: onlineAllowed(src.provider) ? "Usage unavailable" : "Online checks off" };
+  }
 }

@@ -18,7 +18,12 @@ For a manual install, copy the files from [layouts](layouts), the [mod folders](
 
 Vectron’s Mod Manager includes packaged themes when it installs a layout. Tests and README media stay in the source checkout.
 
-Tested with stock Herdr 0.1.16 on macOS. The Context panel requires Python 3 and reads local agent session files. Its reported counts and estimates are labeled separately. Files and Changes run filesystem and Git commands in the selected workspace. The optional browser tools use Herdr Browser if installed. The usage panel reads supported login files and contacts the matching Claude, ChatGPT, or Copilot usage service when a corresponding agent is visible. The Mods screen and Git graph can query GitHub.
+Tested with stock Herdr 0.1.16 on macOS. The Context panel requires Python 3 and reads local agent session files. Its reported counts and estimates are labeled separately. Files and Changes run filesystem and Git commands in the selected workspace. The optional browser tools use Herdr Browser if installed. The usage meter uses recent local Codex quota observations when available. Online quota checks for Claude, ChatGPT and Copilot are off by default. Click a provider’s “Enable online checks (reads login)” control in the meter to permit its login-file reads and requests to the matching service. A local sample may belong to a previous account. The Mods screen and Git graph can query GitHub. Package updates require individual review and staged native validation. The scanner highlights common operations in scripts and native helpers, and cannot establish that a package is safe.
+
+
+Vectron Navigation is a standalone modal controller. Ctrl+Space enters or leaves NAV, and Ctrl+[ enters NAV. Use H/J/K/L or arrows to move, Ctrl+H/J/K/L to switch fields, I or Enter on a terminal to return to typing, and T, W or Shift+S for tab, pane and space commands. Its own settings control navigation and hints. Vectron migrates its two legacy Whistle entry bindings when the new layout first loads, while leaving other layouts’ key sections alone. The shared Whistle mod is no longer required.
+
+Reopen closed tabs using Ctrl+Alt+Shift+T. Vectron captures known agent identities using Herdr terminal metadata and, when available, an exact open session path for the agent process. It restores recognized agents using structured launch arguments. When an exact identity is unavailable, it opens the agent afresh or restores a plain shell. Previous raw command snapshots are ignored.
 
 ## Controls
 
@@ -32,7 +37,7 @@ In live Context, a growing category flashes over the newly added portion of its 
 | Alt+Enter and Alt+Shift+Enter | Split right or down. A beam draws along the corresponding edge of the new pane header. |
 | Shift+F2 or right-click a space → Rename | Rename a space |
 | **+** in the tab bar | Start an agent. Type to filter the list. |
-| Top-right usage meter | See quota usage. The meter flashes when a live value changes. Click for reset details. |
+| Top-right usage meter | See quota usage. The meter flashes when a live value changes. Click for reset details and online-check permissions. |
 | Agents header → branch icon or ⌘⇧P → Agent map | See parent agents and workers in the current space. Click a node to peek at its terminal. |
 | Files, Changes, Context | Select the right-hand panel from the tab bar |
 | ⌘⇧Enter | Expand or restore Changes when its tab or panel has focus |
@@ -67,7 +72,7 @@ or a compatibility constraint exists.
 
 ## Credits
 
-- The workspace layout and navigation mods build on [Tuuxic](https://github.com/Tuuxic/herdr-tuuxic) and bundle [Whistle](https://github.com/Tuuxic/herdr-whistle).
+- The workspace layout and existing panel mods build on [Tuuxic](https://github.com/Tuuxic/herdr-tuuxic). Vectron Navigation is implemented in this repository.
 - The Context panel adapts [Herdr Context Facey](https://github.com/no-complect/herdr-context-facey). The tabs and pane header adapt code from [Herdr App](https://github.com/herdrdev/herdr-app).
 - Changes adapts [Herdr Git Graph](https://github.com/rabeeh-ta/herdr-git-graph), with repository discovery based on [Manygit](https://github.com/rabeeh-ta/manygit). Mod Manager is based on [herdr-plugin-manager](https://github.com/speardragon/herdr-plugin-manager).
 - Files and Changes use [Charmed Icons](https://github.com/littensy/charmed-icons). The interface includes [Lucide](https://lucide.dev) icons.

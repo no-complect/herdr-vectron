@@ -115,31 +115,21 @@ test("number shortcuts follow the live Agents list order, skipping closed termin
   );
 });
 
-test("Whistle dispatches a nested command and routes navigation to the selected field", async () => {
-  const { resolve } = await loadMod("whistle", "keymap.js", {
-    herdr: { appHome: noop, readTextFile: noop, writeTextFile: noop },
-  });
-  const entry = ["Panel", "mod.open:vectron-context"];
-  const config = {
-    map: { w: { name: "Workspace", map: { c: entry } } },
-    own: new Map([
-      ["j", { kind: "move", dir: "down" }],
-      ["escape", { kind: "cancel" }],
-    ]),
-  };
-  const opening = resolve(config, null, "terminal", "w");
-  assert.equal(opening.sequence.title, "Workspace");
-  assert.equal(
-    resolve(config, opening.sequence, "terminal", "c").act.run,
-    entry,
-  );
-  assert.equal(
-    resolve(config, opening.sequence, "terminal", "escape").sequence,
-    null,
-  );
-  assert.equal(resolve(config, null, "keynav", "j").act.keynav, "down");
-  assert.equal(resolve(config, null, "terminal", "j").act.pane, "down");
-  assert.equal(resolve(config, null, "keynav", "ctrl-x").act, null);
+test("independent Vectron navigation resolves groups, fields and layout-scoped migrations", async () => {
+  const { resolveInput, nextField, migrateBindings } = await import("../vectron-navigation/navigation.js");
+  assert.equal(resolveInput(null, "w", "Terminal").group, "w");
+  assert.deepEqual(resolveInput("w", "v", "Terminal").action, { kind: "command", name: "pane.split", args: { direction: "right" } });
+  assert.equal(resolveInput("w", "escape", "Terminal").group, null);
+  assert.deepEqual(resolveInput(null, "j", "Agents").action, { kind: "move", direction: "down" });
+  assert.equal(resolveInput(null, "enter", "Terminal").action.kind, "type");
+  assert.equal(nextField("Terminal", "left", ["Spaces", "Agents", "Terminal"]), "Agents");
+  const keys = { "layout:vectron": { "ctrl-space": "whistle.whistle", "ctrl-[": "my.action" }, "layout:tuuxic": { "ctrl-space": "whistle.whistle" } };
+  const next = migrateBindings(keys);
+  assert.equal(next["layout:vectron"]["ctrl-space"], "vectron-navigation.toggle");
+  assert.equal(next["layout:vectron"]["ctrl-["], "my.action");
+  assert.deepEqual(next["layout:tuuxic"], keys["layout:tuuxic"]);
+  assert.equal(next["mod:vectron-navigation"]["ctrl-h"], "vectron-navigation.key-ctrl-h");
+  assert.equal(migrateBindings(next), null);
 });
 
 test("tab controls show another inspector and hide the currently selected inspector", async () => {
@@ -785,7 +775,8 @@ test("AI usage normalizes provider data and gives unsupported agents a label wit
     "providers.js",
     {
       herdr: {
-        home: () => "/fixture",
+        home: () => "/fixture", appHome: () => "/app", exec: async () => ({ code: 0, stdout: "null" }),
+        shared: () => ({ codex: true }),
         readTextFile: async (path) =>
           path === "/fixture/.codex/auth.json"
             ? JSON.stringify({ tokens: { access_token: "fake-token" } })
@@ -820,14 +811,14 @@ test("AI usage normalizes provider data and gives unsupported agents a label wit
   const [codex] = await sourcesFor({
     program: { key: "codex", name: "Codex" },
   });
-  const [window] = await fetchUsage(codex);
+  const { windows: [window] } = await fetchUsage(codex);
   assert.equal(window.used, 15);
   assert.equal(window.short, "5h");
   assert.equal(requests.length, 1);
 });
 
 test("AI usage pauses automatic polling while idle and resumes when an agent is visible", async () => {
-  const state = new Map();
+  const state = new Map([["vectron-ai-usage.online", { codex: true }]]);
   let tab = "agent";
   let requests = 0;
   const herdr = {
@@ -843,7 +834,7 @@ test("AI usage pauses automatic polling while idle and resumes when an agent is 
     agents: () => [],
     shared: (key) => state.get(key),
     setShared: (key, value) => state.set(key, value),
-    home: () => "/fixture",
+    home: () => "/fixture", appHome: () => "/app",
     readTextFile: async () => JSON.stringify({ tokens: { access_token: "fixture-token" } }),
     props: noop, exec: noop, openOverlay: noop, settings: noop, theme: noop,
   };
@@ -884,7 +875,7 @@ test("the Vectron usage meter uses vector styling and flashes only on live chang
   const usage = { fetched: new Date().toISOString(), windows: [{ short: "7d", used: 25 }] };
   const { default: AiUsage } = await loadMod("vectron-ai-usage", "main.js", {
     herdr: {
-      agents: noop, exec: noop, focused: noop, home: noop, panes: noop, readTextFile: noop,
+      agents: noop, exec: noop, focused: noop, home: noop, appHome: noop, panes: noop, readTextFile: noop,
       shared: (key) => key.endsWith(".shown") ? state : usage,
       props: () => ({ compact: true }), setShared: noop, openOverlay: noop, settings: noop, theme: () => t,
     },

@@ -1,5 +1,6 @@
 import importlib.util
 import unittest
+from tempfile import TemporaryDirectory
 from pathlib import Path
 from unittest.mock import patch
 
@@ -33,26 +34,25 @@ class TabReopenTests(unittest.TestCase):
         self.assertEqual(original["children"][0]["content"]["terminal"], "old-left")
         self.assertNotEqual(replacement["children"][0]["id"], "left")
 
-    def test_session_matching_prefers_nearest_unused_launch_in_same_folder(self):
-        proc = {"cwd": "/project", "started": 100}
-        sessions = [
-            {"cwd": "/other", "created": 100, "id": "wrong-folder"},
-            {"cwd": "/project", "created": 350, "id": "too-late"},
-            {"cwd": "/project", "created": 101, "id": "taken"},
-            {"cwd": "/project", "created": 110, "id": "match"},
-        ]
-        self.assertEqual(reopen.match_session(proc, sessions, {"taken"})["id"], "match")
-        self.assertIsNone(reopen.match_session(proc, sessions, {"taken", "match"}))
-
-    def test_geometry_is_available_when_process_tracking_is_unavailable(self):
+    def test_geometry_uses_only_the_core_document(self):
         document = {"spaces": [{"id": "fixture"}]}
         with patch.object(reopen, "Core") as core:
             core.return_value.call.return_value = {"value": document}
-            with patch.object(
-                reopen, "scan_processes", return_value={"shell": "/bin/sh", "procs": {}}
-            ):
-                result = reopen.scan()
-
-        self.assertEqual(result, {"shell": "/bin/sh", "procs": {}, "document": document})
+            result = reopen.scan()
+        self.assertEqual(result, {"document": document, "sessions": {}})
         core.return_value.call.assert_called_once_with("doc.get", name="herdr-app")
         core.return_value.close.assert_called_once()
+
+    def test_mac_process_identity_uses_only_an_exact_open_session_path(self):
+        identity = "11111111-1111-4111-8111-111111111111"
+        with TemporaryDirectory() as directory:
+            home = Path(directory)
+            session = home / ".codex" / "sessions" / f"rollout-{identity}.jsonl"
+            request = {"program": "codex", "pid": 42}
+            with patch.object(reopen.subprocess, "run") as call:
+                call.return_value.returncode = 0
+                call.return_value.stdout = f"p42\nn{session}\nn{home / 'unrelated.jsonl'}\n"
+                self.assertEqual(reopen.exact_session(request, home), identity)
+                self.assertEqual(call.call_args.args[0], ["lsof", "-a", "-p", "42", "-Fn"])
+                call.return_value.stdout += f"n{session.with_name('rollout-22222222-2222-4222-8222-222222222222.jsonl')}\n"
+                self.assertIsNone(reopen.exact_session(request, home))

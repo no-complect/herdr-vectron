@@ -274,13 +274,7 @@
               "id": "statusbar-work",
               "type": "block",
               "content": {
-                "mod": "whistle",
-                "props": {
-                  "bar": "Under the terminals",
-                  "hintsLift": 15,
-                  "hintsInset": 8,
-                  "hintsBorder": 2
-                }
+                "mod": "vectron-navigation"
               },
               "size": {
                 "px": 26
@@ -300,75 +294,6 @@
       "padding": 6,
       "gap": 6,
       "resizable": true
-    },
-    {
-      "id": "statusbar",
-      "type": "block",
-      "content": {
-        "mod": "whistle",
-        "props": {
-          "bar": "Full width",
-          "enabled": false,
-          "mappings": {
-            "S": {
-              "name": "Spaces",
-              "map": {
-                "r": ["Rename space", "mod.open:vectron-dialogs"]
-              }
-            },
-            "/": [
-              "Go to tab or space",
-              "mod.open:vectron-dialog-picker"
-            ],
-            "s": [
-              "Select Spaces",
-              "whistle.field:spaces"
-            ],
-            "a": [
-              "Select Agents",
-              "whistle.field:agents"
-            ],
-            "e": [
-              "Files panel",
-              "whistle.focus:files"
-            ],
-            "E": [
-              "Toggle files panel",
-              "whistle.toggle:files"
-            ],
-            "g": [
-              "Changes panel",
-              "whistle.focus:changes"
-            ],
-            "G": [
-              "Toggle changes panel",
-              "whistle.toggle:changes"
-            ],
-            "p": [
-              "Command palette",
-              "mod.open:vectron-dialog-palette"
-            ],
-            ",": [
-              "Settings",
-              "mod.open:vectron-settings"
-            ],
-            "?": [
-              "Keybindings",
-              "mod.open:vectron-keys"
-            ],
-            "m": [
-              "Mods",
-              "mod.open:vectron-mod-manager"
-            ]
-          }
-        }
-      },
-      "size": {
-        "px": 22
-      },
-      "hidden": true,
-      "background": "chrome",
-      "resizable": false
     }
   ],
   "background": "canvas",

@@ -1,77 +1,32 @@
-export const quote = (s) => `'${String(s).replace(/'/g, `'\\''`)}'`;
+// Restore only provider identities and explicitly supported arguments from Herdr's terminal model.
+// Raw shell commands and arbitrary launch arguments are never replayed.
+const programs = { codex: "codex", claude: "claude", "claude-code": "claude", pi: "pi" };
+const validSession = (program, value) => {
+  if (typeof value !== "string" || value.length > 4096) return false;
+  if (program === "pi") return value.startsWith("/") && value.endsWith(".jsonl") && !/[\x00-\x1f]/.test(value);
+  return /^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/i.test(value);
+};
 
-function options(program, args) {
-  const out = [];
-  const switches = new Set([
-    "--dangerously-skip-permissions",
-    "--yolo",
-    "--dangerously-bypass-approvals-and-sandbox",
-    "--no-daemon",
-    "--no-alt-screen",
-    "--search",
-    "--oss",
-    "--full-auto",
-    "--verbose",
-    "--debug",
-    "--no-tools",
-    "-nt",
-    "--no-builtin-tools",
-    "-nbt",
-    "--no-mcp",
-    "--no-extensions",
-    "-ne",
-    "--no-skills",
-    "-ns",
-    "--no-context-files",
-    "-nc",
-    "--offline",
-    "--approve",
-    "-a",
-    "--no-approve",
-    "-na",
-  ]);
-  if (program === "codex") switches.delete("-a");
-  for (let i = 0; i < args.length; i++) {
-    const a = args[i];
-    if (a === "--") break;
-    if (["--continue", "--last", "--all", "-c"].includes(a) && !(program === "codex" && a === "-c"))
-      continue;
-    if (["--resume", "-r", "--session", "--session-id", "--fork"].includes(a)) {
-      if (args[i + 1] && !args[i + 1].startsWith("-")) i++;
-      continue;
-    }
-    if (/^--(resume|session|session-id|fork)=/.test(a) || !a.startsWith("-")) continue;
-    out.push(a);
-    if (!a.includes("=") && !switches.has(a) && args[i + 1] && !args[i + 1].startsWith("-"))
-      out.push(args[++i]);
+export function snapshotAgent(pane, terminal, detected) {
+  const program = programs[pane?.program?.key] ?? programs[terminal?.program?.key];
+  if (!program) return null;
+  let session = terminal?.labels?.["agent.session"];
+  const argv = Array.isArray(terminal?.argv) ? terminal.argv : [];
+  if (!validSession(program, session) && argv[0]?.split(/[\\/]/).pop() === program) {
+    const args = argv.slice(1);
+    const flag = program === "codex" ? "resume" : program === "claude" ? "--resume" : "--session";
+    const at = args.indexOf(flag);
+    if (at >= 0) session = args[at + 1];
+    else if (program !== "codex") session = args.find(arg => arg.startsWith(`${flag}=`))?.slice(flag.length + 1);
   }
-  return out;
+  if (!validSession(program, session) && detected?.pid === terminal?.foreground?.pid && detected?.program === program) session = detected.session;
+  return { program, session: validSession(program, session) ? session : null };
 }
 
-// The command that brings a pane's agent back where it was. null: a plain shell.
-export function resumeCommand(proc, sessionId, home) {
-  if (!proc) return null;
-  const args = options(proc.program, proc.args).map(quote);
-  if (proc?.program === "claude") {
-    const env =
-      proc.dir && proc.dir !== `${home}/.claude` ? `CLAUDE_CONFIG_DIR=${quote(proc.dir)} ` : "";
-    return `${env}${["claude", ...args, ...(sessionId ? ["--resume", quote(sessionId)] : [])].join(" ")}`;
-  }
-  if (proc?.program === "codex") {
-    const id = sessionId;
-    const env = proc.dir && proc.dir !== `${home}/.codex` ? `CODEX_HOME=${quote(proc.dir)} ` : "";
-    return (
-      env + ["codex", ...(id ? ["resume"] : []), ...args, ...(id ? [quote(id)] : [])].join(" ")
-    );
-  }
-  if (proc.program === "pi") {
-    const env =
-      proc.dir && proc.dir !== `${home}/.pi/agent` ? `PI_CODING_AGENT_DIR=${quote(proc.dir)} ` : "";
-    return env + ["pi", ...args, ...(sessionId ? ["--session", quote(sessionId)] : [])].join(" ");
-  }
-  return null;
+export function restoreArgv(agent) {
+  const program = agent?.program;
+  if (!["codex", "claude", "pi"].includes(program)) return undefined;
+  if (!validSession(program, agent.session)) return [program];
+  const action = program === "codex" ? "resume" : program === "claude" ? "--resume" : "--session";
+  return [program, action, agent.session];
 }
-
-// Runs inside the person's shell, so the pane stays when the agent exits, as it was.
-export const argvOf = (cmd, shell) =>
-  cmd ? [shell, "-lc", `${cmd}; exec ${quote(shell)}`] : undefined;
