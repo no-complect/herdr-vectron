@@ -72,7 +72,7 @@ or a compatibility constraint exists.
 
 ## Credits
 
-- The workspace layout and existing panel mods build on [Tuuxic](https://github.com/Tuuxic/herdr-tuuxic). Vectron Navigation is implemented in this repository.
+- The workspace layout and several panel implementations incorporate MIT-licensed code from [Tuuxic](https://github.com/Tuuxic/herdr-tuuxic).
 - The Context panel adapts [Herdr Context Facey](https://github.com/no-complect/herdr-context-facey). The tabs and pane header adapt code from [Herdr App](https://github.com/herdrdev/herdr-app).
 - Changes adapts [Herdr Git Graph](https://github.com/rabeeh-ta/herdr-git-graph), with repository discovery based on [Manygit](https://github.com/rabeeh-ta/manygit). Mod Manager is based on [herdr-plugin-manager](https://github.com/speardragon/herdr-plugin-manager).
 - Files and Changes use [Charmed Icons](https://github.com/littensy/charmed-icons). The interface includes [Lucide](https://lucide.dev) icons.
