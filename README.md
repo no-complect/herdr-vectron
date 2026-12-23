@@ -2,9 +2,9 @@
 
 Vectron is a layout for Herdr with dark, boxed panels, a bright vector palette, and three-stage flashes on interaction. The Context panel follows the selected local Codex, Claude Code, Grok Build, or Antigravity CLI session.
 
-![Animated preview of Vectron’s startup, focus trail, and live Context panel](docs/vectron-preview.gif)
+![Earlier release preview of Vectron’s startup, focus trail, and live Context panel](docs/vectron-preview.gif)
 
-[Download the full walkthrough (1:38)](docs/vectron-walkthrough.mp4?raw=true) · One continuous release review in stock Herdr with a sample project and simulated agents.
+[Download the full walkthrough (1:38)](docs/vectron-walkthrough.mp4?raw=true) · Recorded with an earlier release using a sample project and simulated agents.
 
 ## Install
 
@@ -12,18 +12,27 @@ Give your agent this instruction in Herdr.
 
 > Read ~/.config/herdr-app/AGENTS.md, then add the layout from https://github.com/no-complect/herdr-vectron using RECIPE.md.
 
-For a manual install, copy the files from [layouts](layouts), the [mod folders](mods) containing a main.js, and [themes/vectron.json](themes/vectron.json) into their matching directories under ~/.config/herdr-app. Keep the existing files when names collide. Merge the bindings in [keys.json](keys.json) by section. Then select **Vectron** in Herdr or run this command.
+For a fresh manual install, copy the files from [layouts](layouts), the [mod folders](mods) containing a `main.js`, and [themes/vectron.json](themes/vectron.json) into their matching directories under `~/.config/herdr-app`. Vectron Navigation and the layout-specific mods are included. Preserve existing files when names collide and merge [keys.json](keys.json) by section. Then select **Vectron** in Herdr or run this command.
 
     herdr-app do layout.switch '{"name":"vectron"}'
 
-Vectron’s Mod Manager includes packaged themes when it installs a layout. Tests and README media stay in the source checkout.
+For an existing Vectron installation, back up your configuration and review the updated Vectron files before replacing them. Vectron’s Mod Manager stages and validates packages before installation and includes packaged themes. Tests and README media belong in the source checkout.
 
-Tested with stock Herdr 0.1.16 on macOS. The Context panel requires Python 3 and reads local agent session files. Its reported counts and estimates are labeled separately. Files and Changes run filesystem and Git commands in the selected workspace. The optional browser tools use Herdr Browser if installed. The usage meter uses recent local Codex quota observations when available. Online quota checks for Claude, ChatGPT and Copilot are off by default. Click a provider’s “Enable online checks (reads login)” control in the meter to permit its login-file reads and requests to the matching service. A local sample may belong to a previous account. The Mods screen and Git graph can query GitHub. Package updates require individual review and staged native validation. The scanner highlights common operations in scripts and native helpers, and cannot establish that a package is safe.
+The current implementation was developed against Herdr 0.1.21’s mod APIs. Its automated tests pass. Native validation of the new navigation controller is pending in a graphical Herdr session.
 
+## Runtime behavior
 
-Vectron Navigation is a standalone modal controller. Ctrl+Space enters or leaves NAV, and Ctrl+[ enters NAV. Use H/J/K/L or arrows to move, Ctrl+H/J/K/L to switch fields, I or Enter on a terminal to return to typing, and T, W or Shift+S for tab, pane and space commands. Its own settings control navigation and hints. Vectron migrates its two legacy Whistle entry bindings when the new layout first loads, while leaving other layouts’ key sections alone. The shared Whistle mod is no longer required.
+- **Context, quota readings and tab restoration** use Python 3. Context reads local agent sessions and labels recorded counts separately from estimates. The usage meter reads recent local Codex quota observations when available, which may represent a previous account.
+- **Online quota checks** for Claude, ChatGPT and Copilot are off by default. Click a provider’s “Enable online checks (reads login)” control in the usage meter to allow its login-file reads and authenticated requests. Each provider can be enabled or disabled separately.
+- **Files and Changes** use filesystem and Git commands in the selected workspace. The repository browser discovers Git repositories within a folder, reports branch and working-tree status, and can fetch updates across them.
+- **Mod Manager** can query GitHub. Each update goes through a package review and staged native validation. The review flags common operations in supported scripts and the presence of compiled helpers. Review the source before approving a package.
+- **Browser Notes** uses the optional local browser helper when available.
 
-Reopen closed tabs using Ctrl+Alt+Shift+T. Vectron captures known agent identities using Herdr terminal metadata and, when available, an exact open session path for the agent process. It restores recognized agents using structured launch arguments. When an exact identity is unavailable, it opens the agent afresh or restores a plain shell. Previous raw command snapshots are ignored.
+## Navigation
+
+Vectron Navigation is a standalone modal controller with a navigation bar below the terminals. Ctrl+Space enters or leaves NAV, and Ctrl+[ enters NAV. Use H/J/K/L or arrows to move, Ctrl+H/J/K/L to switch between fields, I or Enter on a terminal to return to typing, and T, W or Shift+S to begin tab, pane or space commands. Navigation settings control the mode and hints. The current layout migrates legacy entry bindings for Vectron and preserves other layouts’ key sections.
+
+Reopen closed tabs with Ctrl+Alt+Shift+T. Vectron captures known agent identities using Herdr terminal metadata and, when available, an exact open session path for the agent process. It restores recognized agents using structured launch arguments. When an exact identity is unavailable, it opens the agent afresh or restores a plain shell. Older raw command snapshots are ignored.
 
 ## Controls
 
@@ -40,8 +49,12 @@ In live Context, a growing category flashes over the newly added portion of its 
 | Top-right usage meter | See quota usage. The meter flashes when a live value changes. Click for reset details and online-check permissions. |
 | Agents header → branch icon or ⌘⇧P → Agent map | See parent agents and workers in the current space. Click a node to peek at its terminal. |
 | Files, Changes, Context | Select the right-hand panel from the tab bar |
+| ⌘⌥F, ⌘⌥C, ⌘⌥X | Toggle Files, Changes, or Context |
+| Ctrl+Space | Switch between navigation and typing |
+| Ctrl+Alt+Shift+T | Reopen the most recently closed tab |
 | ⌘⇧Enter | Expand or restore Changes when its tab or panel has focus |
 | Changes → Graph → Select a commit | Trace its ancestry through the loaded history, including both parents of a merge |
+| Changes → Graph in a folder containing repositories | Browse repositories, compare branch status, and fetch updates |
 | Changes → Select a file → Click a rail mark | Jump to a diff hunk. Click a cluster more than once to cycle through its hunks. |
 | Context → Categories | Show the full category legend and filter by category |
 | Context → Select an event | Open its preview |
@@ -70,11 +83,6 @@ Keep imports inside each mod's folder so Herdr can load it independently. Group
 related statements with blank lines between steps, and document why a decision
 or a compatibility constraint exists.
 
-## Credits
+## Licensing
 
-- The workspace layout and existing panel mods build on [Tuuxic](https://github.com/Tuuxic/herdr-tuuxic). Vectron Navigation is implemented in this repository.
-- The Context panel adapts [Herdr Context Facey](https://github.com/no-complect/herdr-context-facey). The tabs and pane header adapt code from [Herdr App](https://github.com/herdrdev/herdr-app).
-- Changes adapts [Herdr Git Graph](https://github.com/rabeeh-ta/herdr-git-graph), with repository discovery based on [Manygit](https://github.com/rabeeh-ta/manygit). Mod Manager is based on [herdr-plugin-manager](https://github.com/speardragon/herdr-plugin-manager).
-- Files and Changes use [Charmed Icons](https://github.com/littensy/charmed-icons). The interface includes [Lucide](https://lucide.dev) icons.
-
-See [LICENSES](LICENSES) and the license notices in the bundled mod folders.
+Vectron’s own code is released under the [MIT License](LICENSE). Third-party copyright, license, and attribution notices are included in [LICENSES](LICENSES) and the corresponding bundled mod directories.
