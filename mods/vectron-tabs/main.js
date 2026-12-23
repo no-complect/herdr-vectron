@@ -18,12 +18,11 @@ import {
   layout,
   exec,
   readTextFile,
-  home,
   appHome,
   nextCommand,
   notify,
 } from "herdr";
-import { resumeCommand, argvOf } from "./reopen.js";
+import { snapshotAgent, restoreArgv } from "./reopen.js";
 import { announce, isActive, entered, move, keepKeys } from "./keynav.js";
 import { programIcon } from "./program-icon.js";
 import { FocusTrail } from "./focus-trail.js";
@@ -74,8 +73,7 @@ export default class Tabs extends View {
     this.panels = JSON.parse(localStorage.getItem("panels") ?? "{}");
     this.snap = {};
     this.roots = {};
-    this.commands = {};
-    this.shells = {};
+    this.sessions = {};
     cx.spawn(async (cx) => {
       this.source = await readTextFile(`${appHome()}/mods/vectron-tabs/reopen.py`).catch(
         () => null,
@@ -131,6 +129,7 @@ export default class Tabs extends View {
       for (const id of gone) delete this.snap[id];
     }
     this.known = ids;
+    const models = new Map(terminals().map(terminal => [terminal.address, terminal]));
     for (const s of spaces())
       for (const t of s.tabs) {
         const list = panes()
@@ -138,7 +137,7 @@ export default class Tabs extends View {
           .map((p) => ({
             terminal: p.terminal.split("/").pop(),
             cwd: p.cwd,
-            cmd: this.commands[p.terminal] ?? null,
+            agent: snapshotAgent(p, models.get(p.terminal), this.sessions[p.terminal]),
           }));
         this.snap[t.id] = {
           space: s.id,
@@ -146,7 +145,6 @@ export default class Tabs extends View {
           spaceName: s.named ? s.name : null,
           name: t.named ? t.name : null,
           index: t.index,
-          shell: this.shells[s.machine] ?? "/bin/sh",
           root: this.roots[t.id],
           panes: list,
         };
@@ -166,24 +164,28 @@ export default class Tabs extends View {
     cx.spawn(async (cx) => {
       try {
         for (const machine of new Set(spaces().map((s) => s.machine))) {
-          const r = await exec("python3", ["-c", this.source, "scan"], { on: machine });
-          if (r.code !== 0) throw new Error(r.stderr);
-          const { shell, procs, document } = JSON.parse(r.stdout);
-          this.shells[machine] = shell;
-          for (const s of spaces().filter((s) => s.machine === machine))
+          const models = new Map(terminals().map(terminal => [terminal.address, terminal]));
+          const tabs = new Set(spaces().filter(s => s.machine === machine).flatMap(s => s.tabs.map(t => t.id)));
+          const requests = [];
+          for (const pane of panes().filter(p => tabs.has(p.tab))) {
+            const terminal = models.get(pane.terminal);
+            const agent = snapshotAgent(pane, terminal, this.sessions[pane.terminal]);
+            const pid = terminal?.foreground?.pid;
+            if (agent && !agent.session && Number.isSafeInteger(pid) && pid > 0)
+              requests.push({ address: pane.terminal, program: agent.program, pid });
+          }
+          const r = await exec("python3", ["-c", this.source, "scan", JSON.stringify(requests)], { on: machine });
+          if (r.code !== 0) continue;
+          const { document, sessions = {} } = JSON.parse(r.stdout);
+          for (const { address } of requests) {
+            if (sessions[address]) this.sessions[address] = sessions[address];
+            else delete this.sessions[address];
+          }
+          for (const s of spaces().filter(s => s.machine === machine))
             for (const t of s.tabs) {
-              const saved = document?.spaces
-                ?.find((x) => x.id === s.id.split("/").pop())
-                ?.tabs?.find((x) => x.id === t.id.split("/").pop());
+              const saved = document?.spaces?.find(x => x.id === s.id.split("/").pop())
+                ?.tabs?.find(x => x.id === t.id.split("/").pop());
               if (saved) this.roots[t.id] = saved.root;
-              for (const p of panes().filter((p) => p.tab === t.id && p.terminal)) {
-                const proc = procs[p.terminal.split("/").pop()];
-                const cmd = resumeCommand(proc, proc?.session, home());
-                // Keep a known session through a transient session-file write.
-                if (cmd && (proc.session || !this.commands[p.terminal]))
-                  this.commands[p.terminal] = cmd;
-                if (!proc && !p.program?.agent) delete this.commands[p.terminal];
-              }
             }
         }
         cx.notify();
@@ -210,7 +212,7 @@ export default class Tabs extends View {
           panes: last.panes.map((p, i) => ({
             ...p,
             terminal: p.terminal ?? `old-${i}`,
-            argv: argvOf(p.cmd, last.shell),
+            argv: restoreArgv(p.agent),
           })),
         };
         const r = await exec("python3", ["-c", this.source, "restore", JSON.stringify(saved)]);
@@ -222,12 +224,12 @@ export default class Tabs extends View {
           space,
           name: last.name ?? undefined,
           folder: first.cwd ?? undefined,
-          argv: argvOf(first.cmd, last.shell),
+          argv: restoreArgv(first.agent),
         });
         for (const p of rest)
           run("terminal.open", {
             folder: p.cwd ?? undefined,
-            argv: argvOf(p.cmd, last.shell),
+            argv: restoreArgv(p.agent),
             place: "right",
           });
         notify({ title: "Reopened with basic pane layout" });

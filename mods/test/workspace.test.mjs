@@ -22,8 +22,8 @@ import { executeAction } from "../vectron-changes/graph/execute.js";
 import { parseLog, parseStatus, withUncommitted } from "../vectron-changes/graph/git.js";
 import { layoutLanes } from "../vectron-changes/graph/lanes.js";
 import { fileAppearance, folderAppearance, gitStatus } from "../vectron-files/appearance.js";
-import { applyInstall, findPackages, planInstall, uninstall } from "../vectron-mod-manager/core.js";
-import { argvOf, resumeCommand } from "../vectron-tabs/reopen.js";
+import { applyInstall, fetchSource, findPackages, planInstall, readSources, scanRisks, uninstall } from "../vectron-mod-manager/core.js";
+import { snapshotAgent, restoreArgv } from "../vectron-tabs/reopen.js";
 
 const root = new URL("../../", import.meta.url);
 const json = async (path) => JSON.parse(await readFile(new URL(path, root), "utf8"));
@@ -162,14 +162,15 @@ test("Commit All requires confirmation and then commits a manually resolved merg
   assert.equal(await git("status", "--porcelain"), "");
 });
 
-test("tab reopen retains provider options, session identity, and the shell fallback", () => {
-  const proc = { program: "codex", args: ["-c", "key=value", "--resume", "old", "--no-daemon"] };
-  const command = resumeCommand(proc, "test session", "/home/local");
-
-  assert.equal(command, "codex resume '-c' 'key=value' '--no-daemon' 'test session'");
-  assert.deepEqual(argvOf(command, "/bin/zsh"), ["/bin/zsh", "-lc", `${command}; exec '/bin/zsh'`]);
-  assert.equal(resumeCommand(null, null, "/home/local"), null);
-  assert.equal(argvOf(null, "/bin/zsh"), undefined);
+test("tab restoration uses explicit Herdr session identities and discards arbitrary shell flags", () => {
+  const id = "11111111-1111-4111-8111-111111111111";
+  const pane = { program: { key: "codex" } };
+  const agent = snapshotAgent(pane, { labels: { "agent.session": id }, argv: ["codex", "--dangerously-bypass-approvals-and-sandbox"] });
+  assert.deepEqual(restoreArgv(agent), ["codex", "resume", id]);
+  assert.deepEqual(restoreArgv(snapshotAgent(pane, { argv: ["zsh", "-lc", "codex; arbitrary"] })), ["codex"]);
+  assert.deepEqual(restoreArgv(snapshotAgent(pane, { argv: ["codex", "resume", id] })), ["codex", "resume", id]);
+  assert.equal(restoreArgv({ cmd: "arbitrary shell command" }), undefined);
+  assert.deepEqual(restoreArgv({ program: "codex", session: "--dangerously-bypass-approvals-and-sandbox" }), ["codex"]);
 });
 
 test("the mod manager separates test files, collisions, and user-owned shortcuts", async () => {
@@ -426,4 +427,31 @@ test("installer cleanup failures leave backups available and allow another insta
   assert.equal(warnings.length, 1);
   assert.match(warnings[0], /fixture cleanup failure/);
   await access(failedStaging);
+});
+
+
+test("package reviews include executable helpers and network operations outside JavaScript", async () => {
+  const [pkg] = findPackages(["mods/example/main.js", "mods/example/helper.py", "mods/example/run.sh", "mods/example/helper.wasm"]);
+  const files = new Map([
+    ["/cache/mods/example/main.js", "export default class Example {}"],
+    ["/cache/mods/example/helper.py", "import subprocess\nsubprocess.run([\"true\"])"],
+    ["/cache/mods/example/run.sh", "#!/bin/sh\ncurl -fsS https://example.invalid"],
+  ]);
+  const risks = scanRisks(await readSources({ readText: async path => files.get(path) }, "/cache", pkg));
+  assert.ok(risks.find(r => r.label === "runs programs").paths.includes("mods/example/helper.py"));
+  assert.ok(risks.find(r => r.label === "reaches the network").paths.includes("mods/example/run.sh"));
+  assert.ok(risks.find(r => r.label === "native or compiled code").paths.includes("mods/example/helper.wasm"));
+});
+
+
+test("the package downloader refuses a linked runtime source before review", async () => {
+  const commands = [];
+  const io = { exec: async (command, args) => {
+    commands.push([command, args]);
+    const stdout = args.includes("rev-parse") ? "a".repeat(40) :
+      args.includes("ls-files") ? `120000 ${"a".repeat(40)} 0\tmods/example/helper.py\0` : "";
+    return { code: 0, stdout };
+  } };
+  await assert.rejects(fetchSource(io, "example/example", "/fixture"), /symbolic link or submodule/);
+  assert.equal(commands.at(-1)[0], "rm");
 });

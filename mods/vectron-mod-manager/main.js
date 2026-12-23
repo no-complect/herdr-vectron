@@ -35,6 +35,7 @@ const HINTS = {
     ["enter", "ask AI"],
     ["/", "filter"],
     ["u", "update"],
+    ["U", "review next update"],
     ["x", "remove"],
     ["tab", "marketplace"],
     ["esc", "close"],
@@ -285,7 +286,7 @@ export default class ModManager extends View {
     cx.notify();
   }
 
-  async startReview(cx, source) {
+  async startReview(cx, source, prefix) {
     await this.work(cx, `downloading ${source}…`, async () => {
       const fetched = await core.fetchSource(io, source, cacheDir());
       const packages = core.findPackages(fetched.files);
@@ -294,7 +295,14 @@ export default class ModManager extends View {
         throw new Error(`${source} has no mods/<name>/main.js folder`);
       }
       this.review = { source, fetched, packages, at: 0, plan: null, pkg: null };
-      if (packages.length === 1) await this.planFor(packages[0]);
+      if (prefix !== undefined) {
+        const pkg = packages.find((item) => item.prefix === prefix);
+        if (!pkg) {
+          await this.finishReview();
+          throw new Error("The installed package is no longer in this repository");
+        }
+        await this.planFor(pkg);
+      } else if (packages.length === 1) await this.planFor(packages[0]);
       else this.mode = "packages";
     });
   }
@@ -392,67 +400,6 @@ export default class ModManager extends View {
     });
   }
 
-  // Bulk update installs without the per-package review only for packages whose plan has no
-  // clash and adds no new risk; anything else is left for `u`, one at a time.
-  async updateAll(cx, pending) {
-    const done = [];
-    const skipped = [];
-    await this.work(cx, `updating ${pending.length} package(s)…`, async () => {
-      for (const rec of pending) {
-        const fetched = await core.fetchSource(io, rec.source, cacheDir());
-        try {
-          const pkg = core.findPackages(fetched.files).find((p) => p.prefix === rec.prefix);
-          if (!pkg) {
-            skipped.push(`${rec.source}: the package is gone from the repo`);
-            continue;
-          }
-          const layouts = (await exec("ls", [`${appHome()}/layouts`])).stdout
-            .split("\n")
-            .filter(Boolean);
-          const plan = await core.planInstall(io, {
-            appHome: appHome(),
-            dir: fetched.dir,
-            pkg,
-            record: rec,
-            existingMods: this.mods.map((m) => m.name),
-            existingLayouts: layouts,
-          });
-          const before = new Set(rec.risks ?? []);
-          const fresh = plan.risks.map((x) => x.label).filter((l) => !before.has(l));
-          if (plan.clashes.length || fresh.length) {
-            skipped.push(
-              `${pkg.name}: ${plan.clashes.length ? "name clash" : `now ${fresh.join(", ")}`}`,
-            );
-            continue;
-          }
-          const next = await core.applyInstall(io, {
-            appHome: appHome(),
-            plan,
-            source: rec.source,
-            prefix: rec.prefix,
-            sha: fetched.sha,
-            record: rec,
-          });
-          saveRecords([
-            ...records().filter((x) => !(x.source === rec.source && x.prefix === rec.prefix)),
-            next,
-          ]);
-          this.updates[rec.source] = null;
-          done.push(pkg.name);
-        } finally {
-          await exec("rm", ["-rf", fetched.dir]);
-        }
-      }
-      this.mods = await core.listMods(io, { appHome: appHome(), records: records() });
-      this.message = [
-        done.length ? `updated: ${done.join(", ")}` : "",
-        skipped.length ? `skipped (use u): ${skipped.join("; ")}` : "",
-      ]
-        .filter(Boolean)
-        .join(" · ");
-    });
-  }
-
   selectedMod() {
     return this.visibleMods()[this.at] ?? null;
   }
@@ -508,17 +455,13 @@ export default class ModManager extends View {
           ? "Herdr's own mods update with the app."
           : "Only mods installed here have a source to update from.",
       );
-    else cx.spawn(async (cx) => this.startReview(cx, mod.record.source));
+    else cx.spawn(async (cx) => this.startReview(cx, mod.record.source, mod.record.prefix));
   }
 
-  updateAllAsk(cx) {
-    const pending = records().filter((r) => this.updates[r.source]);
-    if (!pending.length) this.say("Everything is up to date.", "ok");
-    else
-      this.confirm = {
-        text: `Update ${pending.length} package(s): ${pending.map((r) => r.mods.join("+")).join(", ")}?`,
-        run: (cx) => this.updateAll(cx, pending),
-      };
+  reviewNextUpdate(cx) {
+    const pending = records().find((record) => this.updates[record.source]);
+    if (!pending) this.say("Everything is up to date.", "ok");
+    else cx.spawn(async (cx) => this.startReview(cx, pending.source, pending.prefix));
   }
 
   removeAsk(mod) {
@@ -622,7 +565,7 @@ export default class ModManager extends View {
       } else this.dismiss();
     } else if (k === "m") this.switchTab(cx, "market");
     else if (ch === "r") cx.spawn(async (cx) => this.refresh(cx));
-    else if (ch === "U") this.updateAllAsk(cx);
+    else if (ch === "U") this.reviewNextUpdate(cx);
     else if (!mod) return false;
     else if (k === "enter" || ch === "a") this.ask(mod);
     else if (ch === "u") this.update(cx, mod);
@@ -1667,7 +1610,7 @@ export default class ModManager extends View {
         ].filter(Boolean),
       ),
       section(
-        "What the code does",
+        "Detected operations",
         plan.risks.length
           ? plan.risks.map((r) =>
               line(
@@ -1676,7 +1619,7 @@ export default class ModManager extends View {
                 "!",
               ),
             )
-          : [line("Runs no programs, reaches no network, reads and writes no files.", p.ok, "✓")],
+          : [line("No matching operations detected by the source scan.", p.muted)],
         plan.risks.length ? p.warn : null,
       ),
       section("Keys", [
@@ -1748,7 +1691,7 @@ export default class ModManager extends View {
           .text_color(p.muted)
           .whitespace_normal()
           .child(
-            "Herdr does not review mods. Check the repository before installing one that runs programs or reaches the network.",
+            "The scan is incomplete by design. Review the pinned repository contents before confirming. Native validation loads mod code using your account’s rights.",
           ),
       )
       .child(v_flex().flex_1().min_h(0).gap(12).overflow_y_scrollbar().children(blocks));

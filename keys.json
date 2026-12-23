@@ -19,7 +19,7 @@
     "ctrl-8": "vectron-agents.select-8",
     "ctrl-9": "vectron-agents.select-9",
     "shift-f2": "mod.open:vectron-dialogs",
-    "ctrl-space": "whistle.whistle",
+    "ctrl-space": "vectron-navigation.toggle",
     "ctrl-shift-k": "mod.open:vectron-dialog-picker",
     "ctrl-shift-p": "mod.open:vectron-dialog-palette",
     "ctrl-,": "mod.open:vectron-settings",
@@ -57,7 +57,7 @@
     "super-alt-space": "mod.open:vectron-dialog-palette",
     "super-shift-space": "layout.toggle:topbar",
     "ctrl-alt-shift-t": "vectron-tabs.reopen",
-    "ctrl-[": "whistle.enter",
+    "ctrl-[": "vectron-navigation.enter",
     "cmd-alt-f": "vectron-tabs.toggle-files",
     "cmd-alt-c": "vectron-tabs.toggle-changes",
     "cmd-alt-x": "vectron-tabs.toggle-context",
@@ -72,13 +72,13 @@
   "mod:vectron-tabs": {
     "cmd-shift-enter": "vectron-tabs.zoom-panel"
   },
-  "mod:whistle": {
-    "ctrl-space": "whistle.type",
-    "ctrl-h": "whistle.key-ctrl-h",
-    "ctrl-j": "whistle.key-ctrl-j",
-    "ctrl-k": "whistle.key-ctrl-k",
-    "ctrl-l": "whistle.key-ctrl-l",
-    "ctrl-[": "whistle.key-ctrl-[",
-    "ctrl-n": "whistle.key-ctrl-n"
+  "mod:vectron-navigation": {
+    "ctrl-space": "vectron-navigation.type",
+    "ctrl-h": "vectron-navigation.key-ctrl-h",
+    "ctrl-j": "vectron-navigation.key-ctrl-j",
+    "ctrl-k": "vectron-navigation.key-ctrl-k",
+    "ctrl-l": "vectron-navigation.key-ctrl-l",
+    "ctrl-[": "vectron-navigation.key-ctrl-[",
+    "ctrl-n": "vectron-navigation.key-ctrl-n"
   }
 }

@@ -31,21 +31,27 @@ export function findPackages(files) {
 }
 
 // Surface common side effects for the install preview. Patterns can miss indirect calls.
+const SOURCE_FILE = /\.(?:[cm]?jsx?|[cm]?tsx?|json|pyw?|sh|bash|zsh|fish|ps1|bat|cmd|rb|pl|go|rs|lua|php|swift|jxa)$/i;
+const SCRIPT_FILE = /\.(?:pyw?|sh|bash|zsh|fish|ps1|bat|cmd|rb|pl|lua|php|jxa)$/i;
+const ASSET_FILE = /\.(?:svg|png|jpe?g|gif|webp|ico|bmp|woff2?|ttf|otf|mp3|wav|ogg|mp4|webm|md|txt|d\.ts)$/i;
+const NATIVE_FILE = /\.(?:wasm|so|dylib|dll|exe|node|jar|class|a|bin)$/i;
 const RISKS = [
-  ["runs programs", /\bexec\s*\(|\bhc\s*\(|process\.run/],
-  ["reaches the network", /\bfetch\s*\(|WebSocket/],
-  ["reads files", /readTextFile\s*\(|watchFolder\s*\(|fs\.(readFile|readdir|stat)/],
-  ["writes files", /writeTextFile\s*\(|fs\.(writeFile|mkdir|rm|unlink|rename)/],
+  ["runs programs", /\b(?:exec(?:File|Sync)?|spawn(?:Sync)?|hc)\s*\(|\b(?:subprocess|child_process|os\.system|process\.run|Command::new|Start-Process)\b/],
+  ["reaches the network", /\bfetch\s*\(|WebSocket|\b(?:curl|wget|urllib|requests\.|https?\.request|http\.Get|Invoke-WebRequest|Invoke-RestMethod)\b/],
+  ["reads files", /readTextFile\s*\(|watchFolder\s*\(|\b(?:readFile(?:Sync)?|read_bytes|read_text|os\.ReadFile|Get-Content)\b|fs\.(readdir|stat)/],
+  ["writes files", /writeTextFile\s*\(|\b(?:writeFile(?:Sync)?|write_bytes|write_text|os\.WriteFile|Set-Content|Remove-Item|shutil\.(?:rmtree|copy))\b|fs\.(mkdir|rm|unlink|rename)|\brm\s+-/],
 ];
 
 export function scanRisks(sources) {
   const found = new Map();
   for (const { path, text } of sources) {
-    for (const [label, re] of RISKS) {
-      if (re.test(text)) {
-        if (!found.has(label)) found.set(label, []);
-        found.get(label).push(path);
-      }
+    const labels = RISKS.filter(([, re]) => re.test(text)).map(([label]) => label);
+    if (SCRIPT_FILE.test(path) || text.startsWith("#!")) labels.push("executable helper script");
+    if (NATIVE_FILE.test(path)) labels.push("native or compiled code");
+    else if (!SOURCE_FILE.test(path) && !ASSET_FILE.test(path) && !/(?:^|\/)(?:LICEN[CS]E|NOTICE)(?:\.[a-z]+)?$/i.test(path)) labels.push("other package file");
+    for (const label of new Set(labels)) {
+      if (!found.has(label)) found.set(label, []);
+      found.get(label).push(path);
     }
   }
   return [...found].map(([label, paths]) => ({ label, paths }));
@@ -67,7 +73,20 @@ export async function fetchSource(io, source, cacheDir) {
   await run(io, "mkdir", ["-p", cacheDir]);
   await run(io, "git", ["clone", "-q", "--depth", "1", repoUrl(source), dir]);
   const sha = (await run(io, "git", ["-C", dir, "rev-parse", "HEAD"])).trim();
-  const files = (await run(io, "git", ["-C", dir, "ls-files"])).split("\n").filter(Boolean);
+  const entries = (await run(io, "git", ["-C", dir, "ls-files", "--stage", "-z"]))
+    .split("\0").filter(Boolean);
+  const files = [];
+  for (const entry of entries) {
+    const match = /^(\d+) [0-9a-f]+ 0\t([\s\S]+)$/.exec(entry);
+    if (!match) throw new Error("Git returned an invalid package entry");
+    const [, mode, path] = match;
+    if (/(?:^|\/)(?:mods|layouts|themes)\/|(?:^|\/)keys\.json$/.test(path) &&
+        !["100644", "100755"].includes(mode)) {
+      await run(io, "rm", ["-rf", dir]);
+      throw new Error(`Package includes a symbolic link or submodule: ${path}`);
+    }
+    if (["100644", "100755"].includes(mode)) files.push(path);
+  }
   return { dir, sha, files };
 }
 
@@ -78,8 +97,12 @@ export async function remoteSha(io, source) {
 
 export async function readSources(io, dir, pkg) {
   const texts = [];
-  for (const path of pkg.files.filter((f) => /\.(m?js|json)$/.test(f))) {
-    texts.push({ path, text: (await io.readText(`${dir}/${path}`)) ?? "" });
+  const paths = new Set([...pkg.files, ...(pkg.layouts ?? []), ...(pkg.themes ?? []),
+    ...(pkg.keys ? [`${pkg.prefix ? `${pkg.prefix}/` : ""}keys.json`] : [])]);
+  for (const path of paths) {
+    if (NATIVE_FILE.test(path)) texts.push({ path, text: "" });
+    else if (SOURCE_FILE.test(path)) texts.push({ path, text: (await io.readText(`${dir}/${path}`)) ?? "" });
+    else if (!ASSET_FILE.test(path)) texts.push({ path, text: "" });
   }
   return texts;
 }

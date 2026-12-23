@@ -26,7 +26,7 @@ const I = (name) => `mods/vectron-settings/${name}.svg`;
 
 const SECTIONS = [
   { id: "look", title: "Look", icon: "palette" },
-  // Keyboard: the Option key on macOS, and whistle when it's installed.
+  // Keyboard: the Option key on macOS, and navigation when it's installed.
   { id: "keyboard", title: "Keyboard", icon: "keyboard" },
   { id: "machines", title: "Machines", icon: "server" },
   { id: "alerts", title: "Alerts", icon: "bell" },
@@ -80,7 +80,7 @@ export default class Settings extends View {
     this.handle.focus();
     cx.spawn(async (cx) => {
       // Whistle is a separate mod: its row shows only when it's installed.
-      this.hasWhistle = (await readTextFile(`${appHome()}/mods/whistle/main.js`)) != null;
+      this.hasNavigation = (await readTextFile(`${appHome()}/mods/vectron-navigation/main.js`)) != null;
       await this.load();
       if (this.section === "machines") await this.loadMachines();
       cx.notify();
@@ -155,10 +155,10 @@ export default class Settings extends View {
     closeOverlay(props().overlay);
   }
 
-  // The sections this machine has: Keyboard only on macOS or with whistle installed.
+  // The sections this machine has: Keyboard only on macOS or with navigation installed.
   sections() {
     return SECTIONS.filter(
-      (s) => s.id !== "keyboard" || window()?.platform === "macos" || this.hasWhistle,
+      (s) => s.id !== "keyboard" || window()?.platform === "macos" || this.hasNavigation,
     );
   }
 
@@ -166,21 +166,21 @@ export default class Settings extends View {
     return v_flex()
       .w_full()
       .when(window()?.platform === "macos", (el) => el.child(this.optionKey(t)))
-      .when(Boolean(this.hasWhistle), (el) =>
+      .when(Boolean(this.hasNavigation), (el) =>
         el.child(
           div()
             .when(window()?.platform === "macos", (d) => d.pt(18))
-            .child(heading(t, "Whistle"))
+            .child(heading(t, "Navigation"))
             .child(
               row(
                 t,
-                "Whistle mode",
+                "Navigation mode",
                 "A vim-like mode: Ctrl+Space switches out of typing to move between spaces, agents, tabs and panels and run commands with short key sequences.",
-                // Whistle says whether it's on in shared("whistle.enabled") and takes whistle.on / whistle.off.
-                toggle(t, "st-whistle-on", this.whistleOn(), (_e, cx) => {
-                  const on = !this.whistleOn();
-                  this.whistleWant = on;
-                  run(on ? "whistle.on" : "whistle.off");
+                // Navigation reports whether it's on in shared("vectron-navigation.enabled") and takes vectron-navigation.on / vectron-navigation.off.
+                toggle(t, "st-navigation-on", this.navigationOn(), (_e, cx) => {
+                  const on = !this.navigationOn();
+                  this.navigationWant = on;
+                  run(on ? "vectron-navigation.on" : "vectron-navigation.off");
                   cx.notify();
                 }),
               ),
@@ -188,11 +188,11 @@ export default class Settings extends View {
             .child(
               row(
                 t,
-                "Whistle settings",
+                "Navigation settings",
                 "Key hints and every key mapping in effect.",
-                button(t, "st-whistle", "Open", () => {
+                button(t, "st-navigation", "Open", () => {
                   closeOverlay(props()?.overlay);
-                  run("whistle.settings");
+                  run("vectron-navigation.settings");
                 }),
               ),
             ),
@@ -200,11 +200,11 @@ export default class Settings extends View {
       );
   }
 
-  // What was just asked for until whistle reports it, then what whistle reports.
-  whistleOn() {
-    const now = shared("whistle.enabled") === true;
-    if (this.whistleWant === now) this.whistleWant = undefined;
-    return this.whistleWant ?? now;
+  // What was just asked for until navigation reports its state.
+  navigationOn() {
+    const now = shared("vectron-navigation.enabled") === true;
+    if (this.navigationWant === now) this.navigationWant = undefined;
+    return this.navigationWant ?? now;
   }
 
   optionKey(t) {
